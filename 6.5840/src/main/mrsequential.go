@@ -6,15 +6,18 @@ package main
 // go run mrsequential.go wc.so pg*.txt
 //
 
-import "fmt"
-import "6.5840/mr"
-import "plugin"
-import "os"
-import "log"
-import "io/ioutil"
-import "sort"
+import (
+	"fmt"
+	"io/ioutil"
+	"log"
+	"os"
+	"plugin"
+	"sort"
 
-// for sorting by key.
+	"6.5840/mr"
+)
+
+// for sorting by key. the array of keyvalue
 type ByKey []mr.KeyValue
 
 // for sorting by key.
@@ -28,6 +31,7 @@ func main() {
 		os.Exit(1)
 	}
 
+	/* get the func of map and reduce*/
 	mapf, reducef := loadPlugin(os.Args[1])
 
 	//
@@ -58,6 +62,7 @@ func main() {
 
 	sort.Sort(ByKey(intermediate))
 
+	//file name and  create file
 	oname := "mr-out-0"
 	ofile, _ := os.Create(oname)
 
@@ -68,6 +73,8 @@ func main() {
 	i := 0
 	for i < len(intermediate) {
 		j := i + 1
+
+		/* prev keyvalue are equal to next keyvalue, then j++*/
 		for j < len(intermediate) && intermediate[j].Key == intermediate[i].Key {
 			j++
 		}
