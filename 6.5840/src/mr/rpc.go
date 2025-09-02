@@ -9,8 +9,6 @@ package mr
 import (
 	"os"
 	"strconv"
-
-	"6.5840/mr"
 )
 
 //
@@ -28,12 +26,6 @@ type ExampleReply struct {
 
 // Add your RPC definitions here.
 
-type WorkerState int
-
-const (
-	IDLESTATE WorkerState = iota
-)
-
 type TaskType int
 
 const (
@@ -41,42 +33,30 @@ const (
 	REDUCING
 )
 
-/* worker request task*/
-type WorkerRequestTaskRPC struct {
-	worker_id_    int
-	worker_state_ WorkerState
-}
-
-/* corrdinate response task*/
-type CorrResponseMappingTaskRPC struct {
-	task_id_        int
-	task_type_      TaskType
-	task_name_file_ string
-}
-
-type CorrResponseReducingTaskRPC struct {
+type CoorReply struct {
+	has_task_  bool
 	task_id_   int
 	task_type_ TaskType
 
-	/* all the map worker, and get the file by reducing index and map workers*/
-	mapping_worker_id_ []int
-	reducing_id_       int
+	//如果是Map任务， 则拿到分片
+	mapping_name_file_ string
+
+	//如果是Reduce任务，类型Reduce， 要知道所有的Map任务的地址以及其中对应标识的分区
+	reduce_files_ []string
+	reduce_idx_   int
 }
 
-/* worker response state*/
-type MappingWorkerFinishTaskRPC struct {
-	work_id_ int
-	task_id_ int
+type WorkerArgs struct {
+	worker_id_   int
+	worker_addr_ string
 
-	reducing_files_ []string
-}
+	task_id_    int
+	task_type_  TaskType
+	task_state_ TaskState
 
-type ReduceReadFromMapRPC struct {
-	reducing_id_ int
-}
-
-type MapSendToReduceRPC struct {
-	recv_kvs_ []mr.KeyValue
+	//Map完成时的数据
+	output_file_addr_ []string // 中间文件的所在位置
+	output_file_size_ []int    // 中间文件的体积
 }
 
 /* coordinator check state*/
