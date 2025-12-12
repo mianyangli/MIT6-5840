@@ -16,12 +16,19 @@ import (
 // and reply for an RPC.
 //
 
-type ExampleArgs struct {
-	X int
+type DoneArgs struct {
+	Task *MapTask
 }
 
-type ExampleReply struct {
-	Y int
+type Donereply struct {
+}
+
+type SignInArgs struct {
+	WorkerAddr string
+}
+
+type SignInreply struct {
+	WorkerID int
 }
 
 // Add your RPC definitions here.

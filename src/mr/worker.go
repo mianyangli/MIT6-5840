@@ -20,8 +20,10 @@ type KeyValue struct {
 }
 
 type WorkerInfo struct {
-	worker_id   int
-	worker_addr int
+	Task TaskInterface
+
+	WorkerID   int
+	WorkerAddr string
 }
 
 // use ihash(key) % NReduce to choose the reduce
@@ -33,8 +35,23 @@ func ihash(key string) int {
 	return int(h.Sum32() & 0x7fffffff)
 }
 
-func Done(fetch_task TaskInterface) {
+func DoneInMapTask(task *MapTask) {
+	task.SetState(TaskCompleted)
 
+}
+func DoneInReduceTask(task *ReduceTask) {
+
+}
+
+func Done(fetch_task TaskInterface) {
+	mtask, ok := fetch_task.(*MapTask)
+	if ok {
+		DoneInMapTask(mtask)
+	}
+	rtask, ok := fetch_task.(*ReduceTask)
+	if ok {
+		DoneInReduceTask(rtask)
+	}
 }
 
 // 循环获取任务
@@ -102,6 +119,7 @@ func CompleteMapTask(task *MapTask) {
 			return
 		}
 		filehandlers[idx] = tmp_file
+		task.ReduceAddr[idx] = tmp_filename
 	}
 
 	for _, kv := range kvs {
@@ -109,7 +127,6 @@ func CompleteMapTask(task *MapTask) {
 		tmp_file := filehandlers[idx]
 		tmp_file.Write([]byte(kv.Value))
 	}
-
 }
 
 func CompleteReduceTask(task *ReduceTask) {
