@@ -8,8 +8,8 @@ import (
 	"net/rpc"
 	"os"
 	"plugin"
-
-	"6.5840/mr"
+	"strconv"
+	"strings"
 )
 
 // Map functions return a slice of KeyValue.
@@ -33,12 +33,12 @@ func ihash(key string) int {
 	return int(h.Sum32() & 0x7fffffff)
 }
 
-// main/mrworker.go calls this function.
+func Done(fetch_task TaskInterface) {
 
-func Worker(mapf func(string, string) []KeyValue,
-	reducef func(string, []string) string) {
+}
 
-	//1. 循环获取任务
+// 循环获取任务
+func FetchTask() TaskInterface {
 	var fetch_task TaskInterface
 	for {
 		fetch_task = FetchTask()
@@ -46,65 +46,149 @@ func Worker(mapf func(string, string) []KeyValue,
 			break
 		}
 	}
+	return fetch_task
+}
 
-	//2. 获取到任务之后， 就开始处理， 判断是MapTask，还是Reduce。
-	task, ok := fetch_task.(*MapTask)
-	if ok {
-		//获取到Map任务
-		//对于一个Map任务， 它有一个文件名， 然后需要读取文件。
-		//读取到的文件内容交给map任务去工作得到一个键值对集合。
-		//然后打开文件， 将对应的i的标号与文件句柄进行映射。
-		//然后就将键值对映射到对应下标i的文件中。
+func CompleteMapTask(task *MapTask) {
+	// 获取到Map任务
+	// 对于一个Map任务， 它有一个文件名， 然后需要读取文件。
+	// 读取到的文件内容交给map任务去工作得到一个键值对集合。
+	// 然后打开文件， 将对应的i的标号与文件句柄进行映射。
+	// 然后就将键值对映射到对应下标i的文件中。
 
-		//1.读取文件
-		file, err := os.Open(task.filename)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "open file error")
-			defer file.Close()
-			return
-		}
-		var content string
-		scanner := bufio.NewScanner(file)
-		for scanner.Scan() {
-			line := scanner.Text()
-			content += line
-		}
-		if err = scanner.Err(); err != nil {
-			log.Fatal("scanner file error")
-			defer file.Close()
-			return
-		}
-		//执行map函数
-		fc, err := plugin.Open("wc.go")
-		if err != nil {
-			log.Fatal("Openfile error")
-			return
-		}
-		xmapf, err := fc.Lookup("Map")
-		if err != nil {
-			log.Fatal("open file error")
-		}
-		mapf := xmapf.(func(string, string) []mr.KeyValue)
-		kvs := mapf(task.filename, content)
-		var filehandlers []*os.File
-		for _, kv := range kvs {
-		}
-
-	} else {
-		//获取到Reduce任务
-
+	// 1.读取文件
+	file, err := os.Open(task.filename)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "open file error")
+		defer file.Close()
+		return
+	}
+	var content string
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := scanner.Text()
+		content += line
+	}
+	if err = scanner.Err(); err != nil {
+		log.Fatal("scanner input file error")
+		defer file.Close()
+		return
 	}
 
-	// Your worker implementation here.
+	// 2.执行map函数
+	fc, err := plugin.Open("wc.go")
+	if err != nil {
+		log.Fatal("Open wc.go file error")
+		return
+	}
+	xmapf, err := fc.Lookup("Map")
+	if err != nil {
+		log.Fatal("get wc.go Map error")
+	}
+	mapf := xmapf.(func(string, string) []KeyValue)
+	kvs := mapf(task.filename, content)
 
-	// uncomment to send the Example RPC to the coordinator.
-	// CallExample()
+	// 3.对kvs进行分组
+	var filehandlers map[int]*os.File
+	for _, kv := range kvs {
+		idx := ihash(kv.Key)
+		if _, ok := filehandlers[idx]; ok {
+			break
+		}
+		tmp_filename := "Reduce" + strconv.Itoa(idx)
+		tmp_file, err := os.Open(tmp_filename)
+		if err != nil {
+			log.Fatal("open files error that the file is save kvs in MapTask")
+			return
+		}
+		filehandlers[idx] = tmp_file
+	}
+
+	for _, kv := range kvs {
+		idx := ihash(kv.Key)
+		tmp_file := filehandlers[idx]
+		tmp_file.Write([]byte(kv.Value))
+	}
 
 }
 
-// 循环获取任务
-func FetchTask() TaskInterface {
-	return nil
+func CompleteReduceTask(task *ReduceTask) {
+	filename := "Reduce" + strconv.Itoa(task.ReduceID)
+
+	file, err := os.Open(filename)
+	if err != nil {
+		log.Fatal("reduce open file error")
+		return
+	}
+
+	var content string
+
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := scanner.Text()
+		content += line
+	}
+	lines := strings.Split(content, "\n")
+	var KVs map[string][]string
+	for _, kv := range lines {
+		k_v := strings.Split(kv, " ")
+		k := k_v[0]
+		v := k_v[1]
+		KVs[k] = append(KVs[k], v)
+	}
+
+	fc, err := plugin.Open("wc.go")
+	if err != nil {
+		log.Fatal("open wc.go error")
+		return
+	}
+	xreducef, err := fc.Lookup("Reduce")
+	if err != nil {
+		log.Fatal("get xreducef error")
+		return
+	}
+
+	reducef := xreducef.(func(string, []string) string)
+
+	res_filename := "Result" + strconv.Itoa(task.ReduceID)
+	res_file, err := os.Open(res_filename)
+	if err != nil {
+		log.Fatal("open result file error")
+		return
+	}
+	for k, Vs := range KVs {
+		res := reducef(k, Vs)
+		res_file.Write([]byte(res))
+	}
+}
+
+func CompleteTask(fetch_task TaskInterface) {
+
+	mtask, ok := fetch_task.(*MapTask)
+	if ok {
+		CompleteMapTask(mtask)
+	}
+	rtask, ok := fetch_task.(*ReduceTask)
+	if ok {
+		CompleteReduceTask(rtask)
+	}
+}
+
+// main/mrworker.go calls this function.
+
+func Worker(mapf func(string, string) []KeyValue,
+	reducef func(string, []string) string) {
+
+	for {
+		// 1.循环获取任务
+		fetch_task := FetchTask()
+
+		// 2.获取到任务之后， 就开始处理， 判断是MapTask，还是Reduce。
+		CompleteTask(fetch_task)
+
+		// 3.结束任务
+		Done(fetch_task)
+	}
 }
 
 // example function to show how to make an RPC call to the coordinator.

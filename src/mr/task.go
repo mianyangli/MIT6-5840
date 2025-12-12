@@ -17,6 +17,8 @@ type MapTask struct {
 
 type ReduceTask struct {
 	Task
+
+	ReduceID   int
 	OutPutFile string
 }
 
