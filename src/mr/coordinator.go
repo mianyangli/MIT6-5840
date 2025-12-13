@@ -25,7 +25,7 @@ type Coordinator struct {
 //
 // the RPC argument and reply types are defined in rpc.go.
 
-func (c *Coordinator) SignIn(args *SignInArgs, reply *SignInreply) {
+func (c *Coordinator) SignIn(args *SignInArgs, reply *SignInreply) error {
 	workerid := c.WorkerIDIncreatment
 	c.WorkerIDIncreatment++
 
@@ -35,6 +35,23 @@ func (c *Coordinator) SignIn(args *SignInArgs, reply *SignInreply) {
 	c.Workers[workerid].Task.SetWorkerID(workerid)
 	c.Workers[workerid].Task.SetWorkerAddr(args.WorkerAddr)
 	reply.WorkerID = workerid
+	return nil
+}
+
+func (c *Coordinator) ReportDone(args *DoneArgs, reply Donereply) error {
+	//
+	ctask, ok := args.Task.(*MapTask)
+	if ok {
+		ctask.SetState(TaskCompleted)
+		c.Maps[ctask.GetTaskID()] = ctask
+	}
+	rtask, ok := args.Task.(*ReduceTask)
+	if ok {
+		rtask.SetState(TaskCompleted)
+		c.Reduces[ctask.GetTaskID()] = rtask
+	}
+
+	return nil
 }
 
 // start a thread that listens for RPCs from worker.go
@@ -55,8 +72,6 @@ func (c *Coordinator) server() {
 // if the entire job has finished.
 func (c *Coordinator) Done() bool {
 	ret := false
-
-	// Your code here.
 
 	return ret
 }

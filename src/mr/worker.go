@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/rpc"
 	"os"
-	"plugin"
 	"strconv"
 	"strings"
 )
@@ -35,23 +34,19 @@ func ihash(key string) int {
 	return int(h.Sum32() & 0x7fffffff)
 }
 
-func DoneInMapTask(task *MapTask) {
-	task.SetState(TaskCompleted)
-
-}
-func DoneInReduceTask(task *ReduceTask) {
-
-}
-
 func Done(fetch_task TaskInterface) {
-	mtask, ok := fetch_task.(*MapTask)
+	args := &DoneArgs{}
+	args.Task = fetch_task
+	reply := &Donereply{}
+	reply.Isdone = false
+
+	ok := call("Coordinator.ReportDone", args, reply)
 	if ok {
-		DoneInMapTask(mtask)
+		fmt.Printf("reply : %v\n", reply.Isdone)
+	} else {
+		fmt.Printf("call failed!\n")
 	}
-	rtask, ok := fetch_task.(*ReduceTask)
-	if ok {
-		DoneInReduceTask(rtask)
-	}
+
 }
 
 // 循环获取任务
@@ -66,7 +61,7 @@ func FetchTask() TaskInterface {
 	return fetch_task
 }
 
-func CompleteMapTask(task *MapTask) {
+func CompleteMapTask(task *MapTask, mapf func(string, string) []KeyValue) {
 	// 获取到Map任务
 	// 对于一个Map任务， 它有一个文件名， 然后需要读取文件。
 	// 读取到的文件内容交给map任务去工作得到一个键值对集合。
@@ -93,16 +88,6 @@ func CompleteMapTask(task *MapTask) {
 	}
 
 	// 2.执行map函数
-	fc, err := plugin.Open("wc.go")
-	if err != nil {
-		log.Fatal("Open wc.go file error")
-		return
-	}
-	xmapf, err := fc.Lookup("Map")
-	if err != nil {
-		log.Fatal("get wc.go Map error")
-	}
-	mapf := xmapf.(func(string, string) []KeyValue)
 	kvs := mapf(task.filename, content)
 
 	// 3.对kvs进行分组
@@ -129,7 +114,8 @@ func CompleteMapTask(task *MapTask) {
 	}
 }
 
-func CompleteReduceTask(task *ReduceTask) {
+func CompleteReduceTask(task *ReduceTask, reducef func(string, []string) string) {
+	// 1. 获取GFS中拿到该Reuduce对应的文件， 并读取
 	filename := "Reduce" + strconv.Itoa(task.ReduceID)
 
 	file, err := os.Open(filename)
@@ -145,6 +131,8 @@ func CompleteReduceTask(task *ReduceTask) {
 		line := scanner.Text()
 		content += line
 	}
+
+	// 2. 将读取到的数据都解析成kv对
 	lines := strings.Split(content, "\n")
 	var KVs map[string][]string
 	for _, kv := range lines {
@@ -154,20 +142,9 @@ func CompleteReduceTask(task *ReduceTask) {
 		KVs[k] = append(KVs[k], v)
 	}
 
-	fc, err := plugin.Open("wc.go")
-	if err != nil {
-		log.Fatal("open wc.go error")
-		return
-	}
-	xreducef, err := fc.Lookup("Reduce")
-	if err != nil {
-		log.Fatal("get xreducef error")
-		return
-	}
+	// 4.打开文件， 并将Reudce函数处理的数据打到文件里面
+	res_filename := "ResResult" + strconv.Itoa(task.ReduceID)
 
-	reducef := xreducef.(func(string, []string) string)
-
-	res_filename := "Result" + strconv.Itoa(task.ReduceID)
 	res_file, err := os.Open(res_filename)
 	if err != nil {
 		log.Fatal("open result file error")
@@ -177,17 +154,22 @@ func CompleteReduceTask(task *ReduceTask) {
 		res := reducef(k, Vs)
 		res_file.Write([]byte(res))
 	}
+
+	//将输出文件保存到reduce任务中
+	task.OutPutFileName = res_filename
 }
 
-func CompleteTask(fetch_task TaskInterface) {
+func CompleteTask(fetch_task TaskInterface,
+	mapf func(string, string) []KeyValue,
+	reducef func(string, []string) string) {
 
 	mtask, ok := fetch_task.(*MapTask)
 	if ok {
-		CompleteMapTask(mtask)
+		CompleteMapTask(mtask, mapf)
 	}
 	rtask, ok := fetch_task.(*ReduceTask)
 	if ok {
-		CompleteReduceTask(rtask)
+		CompleteReduceTask(rtask, reducef)
 	}
 }
 
@@ -201,38 +183,10 @@ func Worker(mapf func(string, string) []KeyValue,
 		fetch_task := FetchTask()
 
 		// 2.获取到任务之后， 就开始处理， 判断是MapTask，还是Reduce。
-		CompleteTask(fetch_task)
+		CompleteTask(fetch_task, mapf, reducef)
 
 		// 3.结束任务
 		Done(fetch_task)
-	}
-}
-
-// example function to show how to make an RPC call to the coordinator.
-//
-// the RPC argument and reply types are defined in rpc.go.
-
-func CallExample() {
-
-	// declare an argument structure.
-	args := ExampleArgs{}
-
-	// fill in the argument(s).
-	args.X = 99
-
-	// declare a reply structure.
-	reply := ExampleReply{}
-
-	// send the RPC request, wait for the reply.
-	// the "Coordinator.Example" tells the
-	// receiving server that we'd like to call
-	// the Example() method of struct Coordinator.
-	ok := call("Coordinator.Example", &args, &reply)
-	if ok {
-		// reply.Y should be 100.
-		fmt.Printf("reply.Y %v\n", reply.Y)
-	} else {
-		fmt.Printf("call failed!\n")
 	}
 }
 

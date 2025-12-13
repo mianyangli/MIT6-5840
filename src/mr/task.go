@@ -27,8 +27,8 @@ type MapTask struct {
 type ReduceTask struct {
 	Task
 
-	ReduceID   int
-	OutPutFile string
+	ReduceID       int
+	OutPutFileName string
 }
 
 type TaskInterface interface {

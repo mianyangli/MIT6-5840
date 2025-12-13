@@ -17,10 +17,12 @@ import (
 //
 
 type DoneArgs struct {
-	Task *MapTask
+	Task TaskInterface
+	//首先完成args里面有maptask的结果， 或者reduce的结果。
 }
 
 type Donereply struct {
+	Isdone bool
 }
 
 type SignInArgs struct {
