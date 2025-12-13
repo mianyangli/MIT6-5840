@@ -21,8 +21,7 @@ type KeyValue struct {
 type WorkerInfo struct {
 	Task TaskInterface
 
-	WorkerID   int
-	WorkerAddr string
+	WorkerID int
 }
 
 // use ihash(key) % NReduce to choose the reduce
@@ -47,6 +46,19 @@ func Done(fetch_task TaskInterface) {
 		fmt.Printf("call failed!\n")
 	}
 
+}
+
+func Register() {
+	args := &SignInArgs{}
+	args.IsSign = true
+	reply := &SignInreply{}
+
+	ok := call("Coordinator.ReportDone", args, reply)
+	if ok {
+		fmt.Printf("Register worker, workerid is: %v\n", reply.WorkerID)
+	} else {
+		fmt.Printf("Regitster worker call failed!\n")
+	}
 }
 
 // 循环获取任务
@@ -177,6 +189,8 @@ func CompleteTask(fetch_task TaskInterface,
 
 func Worker(mapf func(string, string) []KeyValue,
 	reducef func(string, []string) string) {
+
+	Register()
 
 	for {
 		// 1.循环获取任务

@@ -1,6 +1,7 @@
 package mr
 
 import (
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -26,16 +27,18 @@ type Coordinator struct {
 // the RPC argument and reply types are defined in rpc.go.
 
 func (c *Coordinator) SignIn(args *SignInArgs, reply *SignInreply) error {
-	workerid := c.WorkerIDIncreatment
-	c.WorkerIDIncreatment++
+	if args.IsSign == true {
+		workerid := c.WorkerIDIncreatment
+		c.WorkerIDIncreatment++
 
-	c.Workers[workerid] = &WorkerInfo{}
-	c.Workers[workerid].WorkerID = workerid
-	c.Workers[workerid].WorkerAddr = args.WorkerAddr
-	c.Workers[workerid].Task.SetWorkerID(workerid)
-	c.Workers[workerid].Task.SetWorkerAddr(args.WorkerAddr)
-	reply.WorkerID = workerid
-	return nil
+		c.Workers[workerid] = &WorkerInfo{}
+		c.Workers[workerid].WorkerID = workerid
+		c.Workers[workerid].Task.SetWorkerID(workerid)
+		reply.WorkerID = workerid
+		return nil
+	} else {
+		return errors.New("worker say don`t sign, error")
+	}
 }
 
 func (c *Coordinator) ReportDone(args *DoneArgs, reply Donereply) error {

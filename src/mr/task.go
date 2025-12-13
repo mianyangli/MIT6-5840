@@ -11,10 +11,9 @@ const (
 )
 
 type Task struct {
-	WorkerID   int
-	WorkerAddr string
-	TaskID     int
-	State      TaskState
+	WorkerID int
+	TaskID   int
+	State    TaskState
 }
 
 type MapTask struct {
@@ -33,20 +32,15 @@ type ReduceTask struct {
 
 type TaskInterface interface {
 	GetWorkerID() int
-	GetWorkerAddr() string
 	GetTaskID() int
 	GetState() TaskState
 	SetWorkerID(int)
-	SetWorkerAddr(string)
 	SetTaskID(int)
 	SetState(TaskState)
 }
 
 func (m *MapTask) GetWorkerID() int {
 	return m.WorkerID
-}
-func (m *MapTask) GetWorkerAddr() string {
-	return m.WorkerAddr
 }
 
 func (m *MapTask) GetTaskID() int {
@@ -60,9 +54,6 @@ func (m *MapTask) GetState() TaskState {
 func (m *MapTask) SetWorkerID(workerid int) {
 	m.WorkerID = workerid
 }
-func (m *MapTask) SetWorkerAddr(workeraddr string) {
-	m.WorkerAddr = workeraddr
-}
 
 func (m *MapTask) SetTaskID(taskid int) {
 	m.TaskID = taskid
@@ -75,9 +66,6 @@ func (m *MapTask) SetState(state TaskState) {
 func (r *ReduceTask) GetWorkerID() int {
 	return r.WorkerID
 }
-func (r *ReduceTask) GetWorkerAddr() string {
-	return r.WorkerAddr
-}
 
 func (r *ReduceTask) GetTaskID() int {
 	return r.TaskID
@@ -89,9 +77,6 @@ func (r *ReduceTask) GetState() TaskState {
 
 func (r *ReduceTask) SetWorkerID(workerid int) {
 	r.WorkerID = workerid
-}
-func (r *ReduceTask) SetWorkerAddr(workeraddr string) {
-	r.WorkerAddr = workeraddr
 }
 
 func (r *ReduceTask) SetTaskID(taskid int) {

@@ -26,7 +26,7 @@ type Donereply struct {
 }
 
 type SignInArgs struct {
-	WorkerAddr string
+	IsSign bool
 }
 
 type SignInreply struct {
