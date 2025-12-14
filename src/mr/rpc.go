@@ -21,7 +21,7 @@ type DoneArgs struct {
 	//首先完成args里面有maptask的结果， 或者reduce的结果。
 }
 
-type Donereply struct {
+type DoneReply struct {
 	Isdone bool
 }
 
@@ -29,8 +29,16 @@ type SignInArgs struct {
 	IsSign bool
 }
 
-type SignInreply struct {
+type SignInReply struct {
 	WorkerID int
+}
+
+type FetchArgs struct {
+	WorkerIF *WorkerInfo
+}
+
+type FetchReply struct {
+	Task TaskInterface
 }
 
 // Add your RPC definitions here.

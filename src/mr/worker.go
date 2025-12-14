@@ -33,10 +33,10 @@ func ihash(key string) int {
 	return int(h.Sum32() & 0x7fffffff)
 }
 
-func Done(fetch_task TaskInterface) {
+func Done(fetch_task TaskInterface, WorkerIF *WorkerInfo) {
 	args := &DoneArgs{}
 	args.Task = fetch_task
-	reply := &Donereply{}
+	reply := &DoneReply{}
 	reply.Isdone = false
 
 	ok := call("Coordinator.ReportDone", args, reply)
@@ -48,24 +48,35 @@ func Done(fetch_task TaskInterface) {
 
 }
 
-func Register() {
+func Register() int {
 	args := &SignInArgs{}
 	args.IsSign = true
-	reply := &SignInreply{}
+	reply := &SignInReply{}
 
-	ok := call("Coordinator.ReportDone", args, reply)
+	ok := call("Coordinator.SignIn", args, reply)
 	if ok {
 		fmt.Printf("Register worker, workerid is: %v\n", reply.WorkerID)
 	} else {
 		fmt.Printf("Regitster worker call failed!\n")
 	}
+	return reply.WorkerID
 }
 
 // 循环获取任务
-func FetchTask() TaskInterface {
+func FetchTask(WIF *WorkerInfo) TaskInterface {
 	var fetch_task TaskInterface
+	args := &FetchArgs{}
+	args.WorkerIF = WIF
+	reply := &FetchReply{}
+	reply.Task = fetch_task
 	for {
-		fetch_task = FetchTask()
+		ok := call("Coordinator.FetchTask", args, reply)
+		if ok {
+			fmt.Printf("FetchTask , Taskid is : %v\n", reply.Task.GetTaskID())
+		} else {
+			fmt.Printf("FetchTask call failed!\n")
+		}
+
 		if fetch_task != nil {
 			break
 		}
@@ -190,17 +201,20 @@ func CompleteTask(fetch_task TaskInterface,
 func Worker(mapf func(string, string) []KeyValue,
 	reducef func(string, []string) string) {
 
-	Register()
+	workerid := Register()
+	WorkerIF := &WorkerInfo{}
+	WorkerIF.WorkerID = workerid
+	WorkerIF.Task.SetWorkerID(workerid)
 
 	for {
-		// 1.循环获取任务
-		fetch_task := FetchTask()
+		// 1.获取任务
+		fetch_task := FetchTask(WorkerIF)
 
 		// 2.获取到任务之后， 就开始处理， 判断是MapTask，还是Reduce。
 		CompleteTask(fetch_task, mapf, reducef)
 
 		// 3.结束任务
-		Done(fetch_task)
+		Done(fetch_task, WorkerIF)
 	}
 }
 
