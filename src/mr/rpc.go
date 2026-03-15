@@ -17,7 +17,10 @@ import (
 //
 
 type DoneArgs struct {
-	Task TaskInterface
+	WorkerID int
+	TaskType TaskType
+	MapID    int
+	ReduceID int
 	//首先完成args里面有maptask的结果， 或者reduce的结果。
 }
 
@@ -34,11 +37,16 @@ type SignInReply struct {
 }
 
 type FetchArgs struct {
-	WorkerIF *WorkerInfo
+	WorkerID int
 }
 
 type FetchReply struct {
-	Task TaskInterface
+	TaskType TaskType //返回获取的请求得类型
+	Filename string   //如果请求到Map， 则获得文件名
+	ReduceID int      //如果是Reduce任务，则有ReduceID
+	MapId    int      //如果是Map任务， 则有MapID
+	NReduce  int      //Map需要记录一共有多少Reduce，需要将键值对除留余数法假如各个文件
+	NMap     int      //Reduce需要知道有多少Map， 从所有的Map中拿到数据
 }
 
 // Add your RPC definitions here.

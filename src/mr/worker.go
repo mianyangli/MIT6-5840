@@ -2,11 +2,14 @@ package mr
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"log"
 	"net/rpc"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -17,11 +20,19 @@ type KeyValue struct {
 	Key   string
 	Value string
 }
+type ByKey []KeyValue
+
+// for sorting by key.
+func (a ByKey) Len() int           { return len(a) }
+func (a ByKey) Swap(i, j int)      { a[i], a[j] = a[j], a[i] }
+func (a ByKey) Less(i, j int) bool { return a[i].Key < a[j].Key }
 
 type WorkerInfo struct {
-	Task TaskInterface
-
 	WorkerID int
+
+	TaskType TaskType
+	MapID    int
+	ReduceID int
 }
 
 // use ihash(key) % NReduce to choose the reduce
@@ -33,17 +44,21 @@ func ihash(key string) int {
 	return int(h.Sum32() & 0x7fffffff)
 }
 
-func Done(fetch_task TaskInterface, WorkerIF *WorkerInfo) {
+func Done(WorkerIF *WorkerInfo) {
 	args := &DoneArgs{}
-	args.Task = fetch_task
+	args.TaskType = WorkerIF.TaskType
+	args.MapID = WorkerIF.MapID
+	args.ReduceID = WorkerIF.ReduceID
+	args.WorkerID = WorkerIF.WorkerID
+
 	reply := &DoneReply{}
 	reply.Isdone = false
 
 	ok := call("Coordinator.ReportDone", args, reply)
 	if ok {
-		fmt.Printf("reply : %v\n", reply.Isdone)
+		log.Printf("reply : %v\n", reply.Isdone)
 	} else {
-		fmt.Printf("call failed!\n")
+		log.Printf("call failed!\n")
 	}
 
 }
@@ -55,36 +70,35 @@ func Register() int {
 
 	ok := call("Coordinator.SignIn", args, reply)
 	if ok {
-		fmt.Printf("Register worker, workerid is: %v\n", reply.WorkerID)
+		log.Printf("Register worker, workerid is: %v\n", reply.WorkerID)
 	} else {
-		fmt.Printf("Regitster worker call failed!\n")
+		log.Printf("Regitster worker call failed!\n")
 	}
 	return reply.WorkerID
 }
 
 // 循环获取任务
-func FetchTask(WIF *WorkerInfo) TaskInterface {
-	var fetch_task TaskInterface
+func FetchTask(WIF *WorkerInfo) *FetchReply {
+
 	args := &FetchArgs{}
-	args.WorkerIF = WIF
+	args.WorkerID = WIF.WorkerID
 	reply := &FetchReply{}
-	reply.Task = fetch_task
 	for {
 		ok := call("Coordinator.FetchTask", args, reply)
 		if ok {
-			fmt.Printf("FetchTask , Taskid is : %v\n", reply.Task.GetTaskID())
+			if reply.TaskType == TaskNone {
+				errors.New("Worker Fetch a error Task, is should not occur")
+			} else {
+				return reply
+			}
 		} else {
-			fmt.Printf("FetchTask call failed!\n")
-		}
-
-		if fetch_task != nil {
-			break
+			log.Printf("Worker Fetch Task func call error!\n")
+			os.Exit(1)
 		}
 	}
-	return fetch_task
 }
 
-func CompleteMapTask(task *MapTask, mapf func(string, string) []KeyValue) {
+func CompleteMapTask(NReduce int, task *MapTask, mapf func(string, string) []KeyValue) {
 	// 获取到Map任务
 	// 对于一个Map任务， 它有一个文件名， 然后需要读取文件。
 	// 读取到的文件内容交给map任务去工作得到一个键值对集合。
@@ -92,107 +106,131 @@ func CompleteMapTask(task *MapTask, mapf func(string, string) []KeyValue) {
 	// 然后就将键值对映射到对应下标i的文件中。
 
 	// 1.读取文件
-	file, err := os.Open(task.filename)
+	file, err := os.Open(task.Filename)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "open file error")
 		defer file.Close()
 		return
 	}
-	var content string
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := scanner.Text()
-		content += line
-	}
-	if err = scanner.Err(); err != nil {
-		log.Fatal("scanner input file error")
+	content, err := io.ReadAll(file)
+	if err != nil {
+		log.Fatal("MapWorker read mapfile error")
 		defer file.Close()
 		return
 	}
 
 	// 2.执行map函数
-	kvs := mapf(task.filename, content)
-
+	kvs := mapf(task.Filename, string(content))
+	// fmt.Printf("%v\n", len(kvs))
 	// 3.对kvs进行分组
-	var filehandlers map[int]*os.File
-	for _, kv := range kvs {
-		idx := ihash(kv.Key)
-		if _, ok := filehandlers[idx]; ok {
-			break
-		}
-		tmp_filename := "Reduce" + strconv.Itoa(idx)
-		tmp_file, err := os.Open(tmp_filename)
-		if err != nil {
-			log.Fatal("open files error that the file is save kvs in MapTask")
-			return
-		}
-		filehandlers[idx] = tmp_file
-		task.ReduceAddr[idx] = tmp_filename
-	}
+	filenameprefix := "mr-Map-" + strconv.Itoa(task.MapID) + "-" + strconv.Itoa(task.GetWorkerID()) + "-Reduce"
+	filehandlers := make(map[int]*os.File)
 
-	for _, kv := range kvs {
-		idx := ihash(kv.Key)
-		tmp_file := filehandlers[idx]
-		tmp_file.Write([]byte(kv.Value))
+	for i, kv := range kvs {
+		idx := ihash(kv.Key) % NReduce
+		v, ok := filehandlers[idx]
+		if !ok {
+			f, err := os.OpenFile(filenameprefix+strconv.Itoa(idx), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+			if err != nil {
+				log.Fatal("create file error")
+				os.Exit(1)
+			}
+			filehandlers[idx] = f
+			v = f
+		}
+
+		line := kv.Key + " " + kv.Value
+		if i < len(kvs)-1 {
+			line += "\n"
+		}
+
+		_, _ = v.WriteString(line)
+	}
+	for _, file := range filehandlers {
+		file.Close()
 	}
 }
 
-func CompleteReduceTask(task *ReduceTask, reducef func(string, []string) string) {
+func CompleteReduceTask(NReduce int, task *ReduceTask, reducef func(string, []string) string) {
 	// 1. 获取GFS中拿到该Reuduce对应的文件， 并读取
-	filename := "Reduce" + strconv.Itoa(task.ReduceID)
+	var files []*os.File
 
-	file, err := os.Open(filename)
-	if err != nil {
-		log.Fatal("reduce open file error")
-		return
+	for mapID := 0; mapID < task.NMap; mapID++ {
+		filename := fmt.Sprintf("mr-Map%d-Reduce%d", mapID, task.ReduceID)
+		f, err := os.Open(filename)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			log.Fatal("CompleteReduceTask get mr-MapID-ReduceID err")
+			os.Exit(1)
+		}
+
+		files = append(files, f)
+	}
+	intermediate := []KeyValue{}
+
+	for _, file := range files {
+
+		scanner := bufio.NewScanner(file)
+		for scanner.Scan() {
+			line := scanner.Text()
+			parts := strings.SplitN(line, " ", 2)
+			if len(parts) != 2 {
+				log.Printf("skip malformed kv line : %q", line)
+				continue
+			}
+			k, v := parts[0], parts[1]
+			intermediate = append(intermediate, KeyValue{k, v})
+		}
+		file.Close()
 	}
 
-	var content string
+	sort.Sort(ByKey(intermediate))
+	log.Println("printall keyvalues in memory and sorted")
 
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := scanner.Text()
-		content += line
-	}
-
-	// 2. 将读取到的数据都解析成kv对
-	lines := strings.Split(content, "\n")
-	var KVs map[string][]string
-	for _, kv := range lines {
-		k_v := strings.Split(kv, " ")
-		k := k_v[0]
-		v := k_v[1]
-		KVs[k] = append(KVs[k], v)
-	}
-
+	// fmt.Printf("begin range---------------------------------\n")
 	// 4.打开文件， 并将Reudce函数处理的数据打到文件里面
-	res_filename := "ResResult" + strconv.Itoa(task.ReduceID)
+	res_filename := "mr-out-" + strconv.Itoa(task.GetWorkerID()) + "-" + strconv.Itoa(task.ReduceID)
 
-	res_file, err := os.Open(res_filename)
+	res_file, err := os.OpenFile(res_filename, os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		log.Fatal("open result file error")
 		return
 	}
-	for k, Vs := range KVs {
-		res := reducef(k, Vs)
-		res_file.Write([]byte(res))
-	}
 
-	//将输出文件保存到reduce任务中
-	task.OutPutFileName = res_filename
+	i := 0
+	for i < len(intermediate) {
+		j := i + 1
+		for j < len(intermediate) && intermediate[j].Key == intermediate[i].Key {
+			j++
+		}
+		values := []string{}
+		for k := i; k < j; k++ {
+			values = append(values, intermediate[k].Value)
+		}
+		output := reducef(intermediate[i].Key, values)
+
+		// this is the correct format for each line of Reduce output.
+		fmt.Fprintf(res_file, "%v %v\n", intermediate[i].Key, output)
+
+		i = j
+	}
+	res_file.Close()
 }
 
 func CompleteTask(fetch_task TaskInterface,
+	NReduce int,
 	mapf func(string, string) []KeyValue,
 	reducef func(string, []string) string) {
 
 	mtask, ok := fetch_task.(*MapTask)
 	if ok {
-		CompleteMapTask(mtask, mapf)
+		CompleteMapTask(NReduce, mtask, mapf)
 	}
 	rtask, ok := fetch_task.(*ReduceTask)
 	if ok {
-		CompleteReduceTask(rtask, reducef)
+		CompleteReduceTask(NReduce, rtask, reducef)
 	}
 }
 
@@ -200,21 +238,64 @@ func CompleteTask(fetch_task TaskInterface,
 
 func Worker(mapf func(string, string) []KeyValue,
 	reducef func(string, []string) string) {
+	f, err := os.OpenFile("debug.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		panic(err)
+	}
+	log.SetOutput(f)
 
 	workerid := Register()
 	WorkerIF := &WorkerInfo{}
 	WorkerIF.WorkerID = workerid
-	WorkerIF.Task.SetWorkerID(workerid)
 
 	for {
-		// 1.获取任务
-		fetch_task := FetchTask(WorkerIF)
+		// 1.从rpc中获取任务
+		reply := FetchTask(WorkerIF)
 
 		// 2.获取到任务之后， 就开始处理， 判断是MapTask，还是Reduce。
-		CompleteTask(fetch_task, mapf, reducef)
+		if reply.TaskType == TaskMap {
+			//补充workerIF
+			WorkerIF.TaskType = TaskMap
+			WorkerIF.MapID = reply.MapId
 
-		// 3.结束任务
-		Done(fetch_task, WorkerIF)
+			//构建MapTask
+			maptask := &MapTask{}
+			maptask.SetType(TaskMap)
+			maptask.SetWorkerID(workerid)
+			maptask.SetState(TaskInProgress)
+			maptask.Filename = reply.Filename
+			maptask.MapID = reply.MapId
+			maptask.NReduce = reply.NReduce
+
+			//执行Map任务
+			CompleteTask(maptask, reply.NReduce, mapf, reducef)
+			// 3.结束任务
+			Done(WorkerIF)
+		} else if reply.TaskType == TaskReduce {
+			//补充workerIF
+			WorkerIF.TaskType = TaskReduce
+			WorkerIF.ReduceID = reply.ReduceID
+
+			//构建ReduceTask
+			reducetask := &ReduceTask{}
+			reducetask.SetType(TaskReduce)
+			reducetask.SetWorkerID(workerid)
+			reducetask.SetState(TaskInProgress)
+			reducetask.ReduceID = reply.ReduceID
+			reducetask.NMap = reply.NMap
+
+			//执行Reduce任务
+			CompleteTask(reducetask, reply.NReduce, mapf, reducef)
+
+			// 3.结束任务
+			Done(WorkerIF)
+		} else if reply.TaskType == TaskWait {
+
+		} else if reply.TaskType == TaskExit {
+			break
+		} else {
+			errors.New("Fetch a TaskNone")
+		}
 	}
 }
 
