@@ -3,6 +3,7 @@ package kvtest
 import (
 	"encoding/json"
 	"fmt"
+
 	//"log"
 	"math/rand"
 	"strconv"
@@ -10,7 +11,7 @@ import (
 	"time"
 
 	"6.5840/kvsrv1/rpc"
-	"6.5840/tester1"
+	tester "6.5840/tester1"
 )
 
 // The tester generously allows solutions to complete elections in one second
@@ -165,6 +166,7 @@ func (ts *Test) SpawnClientsAndWait(nclnt int, t time.Duration, fn Fclnt) []Clnt
 	for cli := 0; cli < nclnt; cli++ {
 		rs[cli] = <-ca[cli]
 	}
+
 	return rs
 }
 
