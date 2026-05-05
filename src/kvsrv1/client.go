@@ -76,6 +76,8 @@ func (ck *Clerk) Put(key, value string, version rpc.Tversion) rpc.Err {
 	var ok bool
 	maybe := false
 	for {
+		// 什么情况下调用失败？ 只有当网络断连，故障的时候， 可能会调用失败
+		// 此时设置maybe。 代表可能上一次已经put成功了， 只是没有正常返回
 		ok = ck.clnt.Call(ck.server, "KVServer.Put", &args, &reply)
 		if ok {
 			break
@@ -83,11 +85,17 @@ func (ck *Clerk) Put(key, value string, version rpc.Tversion) rpc.Err {
 		maybe = true
 	}
 	if reply.Err == rpc.ErrVersion {
+		// 如果version， 说明put的时候，有可能重复put，versionput复使用, 也有可能没out成功，无法判断；
+		// 或者单纯putversion不匹配
+		// 如果是第一种情况， 也就是Call调用失败过， maybe被设置过， 此时返回Maybe
+		// 第二种情况单纯Version不匹配
 		if maybe == true {
 			return rpc.ErrMaybe
 		}
 		return rpc.ErrVersion
 	} else if reply.Err == rpc.ErrNoKey {
+		// put的时候， 不存在， 并且也不是插入version， 是更新version。
+		// 断连同样可以确定是否是NoKey
 		return rpc.ErrNoKey
 	} else {
 		return rpc.OK

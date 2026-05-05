@@ -1,0 +1,4 @@
+interface:
+  display_name: "Reload Read Only"
+  short_description: "Read-only workflow that re-reads repo code before every answer."
+  default_prompt: "Use this skill whenever answering questions about this repository so work stays read-only and based on freshly re-read code."

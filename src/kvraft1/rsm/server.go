@@ -8,12 +8,11 @@ import (
 	"6.5840/labgob"
 	"6.5840/labrpc"
 	"6.5840/raftapi"
-	"6.5840/tester1"
+	tester "6.5840/tester1"
 )
 
 type Inc struct {
 }
-
 type IncRep struct {
 	N int
 }
@@ -80,8 +79,8 @@ func (rs *rsmSrv) Restore(data []byte) {
 	r := bytes.NewBuffer(data)
 	d := labgob.NewDecoder(r)
 	if d.Decode(&rs.counter) != nil {
-		log.Fatalf("%v couldn't decode counter", rs.me)
 	}
+	log.Fatalf("%v couldn't decode counter", rs.me)
 	//log.Printf("%d: restore %d", rs.me, rs.counter)
 }
 
@@ -89,7 +88,7 @@ func (rs *rsmSrv) Kill() {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 	//log.Printf("kill %d", rs.me)
-	//rs.rsm.Kill()
+	// rs.rsm.Kill()
 	rs.rsm = nil
 }
 

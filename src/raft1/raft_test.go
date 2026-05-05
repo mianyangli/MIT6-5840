@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"6.5840/tester1"
+	tester "6.5840/tester1"
 )
 
 // The tester generously allows solutions to complete elections in one second
@@ -78,20 +78,22 @@ func TestReElection3A(t *testing.T) {
 
 	// if there's no quorum, no new leader should
 	// be elected.
+	// fmt.Printf("%d\n", leader2)
 	ts.g.DisconnectAll(leader2)
 	ts.g.DisconnectAll((leader2 + 1) % servers)
 	tester.AnnotateConnection(ts.g.GetConnected())
 	time.Sleep(2 * RaftElectionTimeout)
-
 	// check that the one connected server
 	// does not think it is the leader.
 	ts.checkNoLeader()
 
+	// fmt.Printf("check One Leader : %d cannot is leader\n", leader2)
 	// if a quorum arises, it should elect a leader.
 	ts.g.ConnectOne((leader2 + 1) % servers)
 	tester.AnnotateConnection(ts.g.GetConnected())
 	ts.checkOneLeader()
 
+	// fmt.Printf("check One Leader\n")
 	// re-join of last node shouldn't prevent leader from existing.
 	ts.g.ConnectOne(leader2)
 	tester.AnnotateConnection(ts.g.GetConnected())
@@ -342,6 +344,7 @@ func TestFailNoAgree3B(t *testing.T) {
 	ts.g.ConnectOne((leader + 3) % servers)
 	tester.AnnotateConnection(ts.g.GetConnected())
 
+	fmt.Println("-----------------")
 	// the disconnected majority may have chosen a leader from
 	// among their own ranks, forgetting index 2.
 	leader2 := ts.checkOneLeader()
@@ -544,6 +547,7 @@ func TestBackup3B(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		ts.srvs[leader1].Raft().Start(rand.Int())
 	}
+	fmt.Println("---------------------------")
 	text := fmt.Sprintf("submitted 50 commands to %v", leader1)
 	tester.AnnotateInfoInterval(start, text, text)
 
@@ -563,6 +567,8 @@ func TestBackup3B(t *testing.T) {
 		ts.one(rand.Int(), 3, true)
 	}
 
+	fmt.Println("========================")
+
 	// now another partitioned leader and one follower
 	leader2 := ts.checkOneLeader()
 	other := (leader1 + 2) % servers
@@ -571,7 +577,6 @@ func TestBackup3B(t *testing.T) {
 	}
 	ts.g.DisconnectAll(other)
 	tester.AnnotateConnection(ts.g.GetConnected())
-
 	// lots more commands that won't commit
 	start = tester.GetAnnotateTimestamp()
 	for i := 0; i < 50; i++ {
@@ -586,9 +591,12 @@ func TestBackup3B(t *testing.T) {
 	for i := 0; i < servers; i++ {
 		ts.g.DisconnectAll(i)
 	}
+	fmt.Printf("other, leader1, leader1 + 1 is %d, %d, %d\n",
+		other, leader1, leader1+1)
 	ts.g.ConnectOne((leader1 + 0) % servers)
 	ts.g.ConnectOne((leader1 + 1) % servers)
 	ts.g.ConnectOne(other)
+
 	tester.AnnotateConnection(ts.g.GetConnected())
 
 	// lots of successful commands to new group.
