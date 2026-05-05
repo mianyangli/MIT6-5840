@@ -68,6 +68,8 @@ func (rs *rsmSrv) DoOp(req any) any {
 }
 
 func (rs *rsmSrv) Snapshot() []byte {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
 	//log.Printf("%d: snapshot", rs.me)
 	w := new(bytes.Buffer)
 	e := labgob.NewEncoder(w)
@@ -76,12 +78,23 @@ func (rs *rsmSrv) Snapshot() []byte {
 }
 
 func (rs *rsmSrv) Restore(data []byte) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if len(data) == 0 {
+		return
+	}
 	r := bytes.NewBuffer(data)
 	d := labgob.NewDecoder(r)
-	if d.Decode(&rs.counter) != nil {
+	var counter int
+	if d.Decode(&counter) != nil {
+		log.Fatalf("%v couldn't decode counter", rs.me)
+		return
+	} else {
+		rs.counter = counter
 	}
-	log.Fatalf("%v couldn't decode counter", rs.me)
-	//log.Printf("%d: restore %d", rs.me, rs.counter)
+
+	// log.Printf("%d: restore %d", rs.me, rs.counter)
+
 }
 
 func (rs *rsmSrv) Kill() {

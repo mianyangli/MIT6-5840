@@ -944,6 +944,7 @@ func (rf *Raft) applyChannel() {
 				rf.mu.Unlock()
 				rf.applyCh <- msg
 				rf.mu.Lock()
+				i = max(i, rf.LastIncludedIndex+1)
 				// fmt.Printf("%d is curpeer, applyindex is %d, command is %v\n",
 				// 	rf.me, rf.lastApplied, msg.Command)
 				rf.lastApplied = i

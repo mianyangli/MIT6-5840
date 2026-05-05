@@ -76,6 +76,9 @@ func MakeRSM(servers []*labrpc.ClientEnd, me int, persister *tester.Persister, m
 		done:         make(chan bool),
 	}
 
+	snapshot := persister.ReadSnapshot()
+	sm.Restore(snapshot)
+
 	if !useRaftStateMachine {
 		// 使用lab3实现的Raft状态机
 		rsm.rf = raft.Make(servers, me, persister, rsm.applyCh)
@@ -85,16 +88,28 @@ func MakeRSM(servers []*labrpc.ClientEnd, me int, persister *tester.Persister, m
 					close(rsm.done)
 					return
 				}
-				op := msg.Command.(Op)
-				rep := rsm.sm.DoOp(op.Req)
 
-				// 这里必须先获取一下rsm， 不然可能waiters[index]没有创建
-				rsm.mu.Lock()
-				ch, ok := rsm.waiters[msg.CommandIndex]
-				rsm.mu.Unlock()
-				if ok && ch != nil {
-					ch <- WaitResult{msg, rep}
+				if msg.CommandValid {
+					op := msg.Command.(Op)
+					rep := rsm.sm.DoOp(op.Req)
+
+					// 这里必须先获取一下rsm， 不然可能waiters[index]没有创建
+					rsm.mu.Lock()
+					ch, ok := rsm.waiters[msg.CommandIndex]
+					rsm.mu.Unlock()
+					if ok && ch != nil {
+						ch <- WaitResult{msg, rep}
+					}
+					if rsm.maxraftstate != -1 &&
+						rsm.rf.PersistBytes() > maxraftstate {
+						snapshot := rsm.sm.Snapshot()
+						rsm.rf.Snapshot(msg.CommandIndex, snapshot)
+					}
+				} else if msg.SnapshotValid {
+					snapshot := msg.Snapshot
+					rsm.sm.Restore(snapshot)
 				}
+
 			}
 		}()
 	} else {

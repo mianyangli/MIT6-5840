@@ -1,6 +1,8 @@
 package kvraft
 
 import (
+	"bytes"
+	"log"
 	"sync"
 	"sync/atomic"
 
@@ -86,11 +88,34 @@ func (kv *KVServer) DoOp(req any) any {
 
 func (kv *KVServer) Snapshot() []byte {
 	// Your code here
-	return nil
+	kv.mu.Lock()
+	defer kv.mu.Unlock()
+	w := new(bytes.Buffer)
+	e := labgob.NewEncoder(w)
+	e.Encode(kv.KVs)
+	raftstate := w.Bytes()
+	return raftstate
 }
 
 func (kv *KVServer) Restore(data []byte) {
-	// Your code here
+	kv.mu.Lock()
+	defer kv.mu.Unlock()
+
+	// 如果data为空
+	if len(data) == 0 {
+		return
+	}
+
+	// 如果data不为空
+	r := bytes.NewBuffer(data)
+	d := labgob.NewDecoder(r)
+	var mp map[string]KV
+	if d.Decode(&mp) != nil {
+		log.Fatalf("kv restore decode err\n")
+		// 解析出错
+	} else {
+		kv.KVs = mp
+	}
 }
 
 func (kv *KVServer) Get(args *rpc.GetArgs, reply *rpc.GetReply) {
