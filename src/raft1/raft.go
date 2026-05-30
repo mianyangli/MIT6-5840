@@ -11,11 +11,13 @@ import (
 
 	"bytes"
 	"math/rand"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	//	"6.5840/labgob"
+
 	"6.5840/labgob"
 	"6.5840/labrpc"
 	"6.5840/raftapi"
@@ -134,6 +136,34 @@ func (rf *Raft) RefreshElectionTimeOut() {
 		time.Duration(300+rand.Intn(300)) * time.Millisecond
 }
 
+// func sameRSMOp(a, b rsm.Op) bool {
+// 	if a.Me != b.Me || a.Id != b.Id {
+// 		return false
+// 	}
+// 	return reflect.DeepEqual(a.Req, b.Req)
+// }
+
+// func sameCommand(a, b any) bool {
+// 	switch x := a.(type) {
+// 	case rsm.Op:
+// 		y, ok := b.(rsm.Op)
+// 		if !ok {
+// 			return false
+// 		}
+// 		return sameRSMOp(x, y)
+// 	default:
+// 		return reflect.DeepEqual(a, b)
+// 	}
+// }
+
+// func sameLogEntry(a, b LogEntry) bool {
+// 	if a.Term != b.Term {
+// 		return false
+// 	}
+
+// 	return sameCommand(a.Command, b.Command)
+// }
+
 // send AppendEntries RPCs.
 func (rf *Raft) AppendEntry(args *AppendEntryArgs, reply *AppendEntryReply) {
 	// whether this is a heartbeat or log replication, the first step is to
@@ -209,7 +239,7 @@ func (rf *Raft) AppendEntry(args *AppendEntryArgs, reply *AppendEntryReply) {
 			i = len(args.Entries)
 			break
 		}
-		if rf.Logs[begin+i] != args.Entries[i] {
+		if !reflect.DeepEqual(rf.Logs[begin+i], args.Entries[i]) {
 			rf.Logs = rf.Logs[:begin+i]
 			rf.Logs = append(rf.Logs, args.Entries[i:]...)
 			rf.persist()

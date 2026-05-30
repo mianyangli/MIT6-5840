@@ -39,7 +39,9 @@ func (kv *KVServer) DoOp(req any) any {
 	defer kv.mu.Unlock()
 
 	switch args := req.(type) {
+
 	case rpc.PutArgs:
+
 		reply := rpc.PutReply{}
 		curKey := args.Key
 		curVersion := args.Version
@@ -90,9 +92,10 @@ func (kv *KVServer) Snapshot() []byte {
 	// Your code here
 	kv.mu.Lock()
 	defer kv.mu.Unlock()
+	mp := kv.KVs
 	w := new(bytes.Buffer)
 	e := labgob.NewEncoder(w)
-	e.Encode(kv.KVs)
+	e.Encode(mp)
 	raftstate := w.Bytes()
 	return raftstate
 }

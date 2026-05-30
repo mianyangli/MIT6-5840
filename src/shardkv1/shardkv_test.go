@@ -2,14 +2,15 @@ package shardkv
 
 import (
 	//"log"
+	"fmt"
 	"testing"
 	"time"
 
 	"6.5840/kvsrv1/rpc"
-	"6.5840/kvtest1"
+	kvtest "6.5840/kvtest1"
 	"6.5840/shardkv1/shardcfg"
 	"6.5840/shardkv1/shardctrler"
-	"6.5840/tester1"
+	tester "6.5840/tester1"
 )
 
 const (
@@ -36,11 +37,16 @@ func TestInitQuery5A(t *testing.T) {
 	// assigning all shards to `shardcfg.Gid1`.
 	scfg.JoinBalance(map[tester.Tgid][]string{shardcfg.Gid1: []string{"xxx"}})
 
+	fmt.Println("你好")
 	// Invoke the controller to initialize to store the first configuration
 	sck.InitConfig(scfg)
+	ret, _, _ := sck.Get("config")
+	fmt.Printf("你好 %v\n", ret)
 
 	// Read the initial configuration and check it
 	cfg := sck.Query()
+	fmt.Printf("你好 %v\n", cfg)
+
 	if cfg.Num != 1 || cfg.Shards[0] != shardcfg.Gid1 {
 		ts.t.Fatalf("Static wrong %v", cfg)
 	}

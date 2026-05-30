@@ -6,11 +6,20 @@ import (
 	tester "6.5840/tester1"
 )
 
+type ClerMode int
+
+const (
+	ClerkNormal ClerMode = iota
+	ClerkLease
+)
+
 type Clerk struct {
 	clnt   *tester.Clnt
 	server string
 
 	CKID string
+
+	Mode ClerMode
 }
 
 func MakeClerk(clnt *tester.Clnt, server string) kvtest.IKVClerk {
@@ -31,14 +40,21 @@ func MakeClerk(clnt *tester.Clnt, server string) kvtest.IKVClerk {
 // must match the declared types of the RPC handler function's
 // arguments. Additionally, reply must be passed as a pointer.
 func (ck *Clerk) Get(key string) (string, rpc.Tversion, rpc.Err) {
+	// fmt.Printf("start kvsrv Get\n")
+	// defer fmt.Printf("done kvsrv Get\n")
 	// You will have to modify this function.
 	args := rpc.GetArgs{key}
 	reply := rpc.GetReply{}
+	isLease := (ck.Mode == ClerkLease)
+
 	var ok bool
 	for {
 		ok = ck.clnt.Call(ck.server, "KVServer.Get", &args, &reply)
 		if ok {
 			break
+		}
+		if isLease {
+			return "", 0, rpc.ErrFaied
 		}
 	}
 
@@ -70,18 +86,24 @@ func (ck *Clerk) Get(key string) (string, rpc.Tversion, rpc.Err) {
 // arguments. Additionally, reply must be passed as a pointer.
 func (ck *Clerk) Put(key, value string, version rpc.Tversion) rpc.Err {
 	// You will have to modify this function.
-	// You will have to modify this function.
 	args := rpc.PutArgs{key, value, version}
 	reply := rpc.PutReply{}
+	isLease := (ck.Mode == ClerkLease)
+
 	var ok bool
 	maybe := false
 	for {
 		// 什么情况下调用失败？ 只有当网络断连，故障的时候， 可能会调用失败
 		// 此时设置maybe。 代表可能上一次已经put成功了， 只是没有正常返回
 		ok = ck.clnt.Call(ck.server, "KVServer.Put", &args, &reply)
+		//
 		if ok {
 			break
 		}
+		if isLease {
+			return rpc.ErrFaied
+		}
+
 		maybe = true
 	}
 	if reply.Err == rpc.ErrVersion {

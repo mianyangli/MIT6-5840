@@ -43,7 +43,9 @@ func (ck *Clerk) Get(key string) (string, rpc.Tversion, rpc.Err) {
 	reply := rpc.GetReply{}
 	i := ck.lastLeader
 	for {
-		ok := ck.clnt.Call(ck.servers[i], "KVServer.Get", &args, &reply)
+		newreply := rpc.GetReply{}
+		ok := ck.clnt.Call(ck.servers[i], "KVServer.Get", &args, &newreply)
+		reply = newreply
 		if ok && (reply.Err == rpc.OK || reply.Err == rpc.ErrNoKey) {
 			break
 		}
@@ -81,7 +83,10 @@ func (ck *Clerk) Put(key string, value string, version rpc.Tversion) rpc.Err {
 	i := ck.lastLeader
 	var maybe bool = false
 	for {
-		ok := ck.clnt.Call(ck.servers[i], "KVServer.Put", &args, &reply)
+		newreply := rpc.PutReply{}
+
+		ok := ck.clnt.Call(ck.servers[i], "KVServer.Put", &args, &newreply)
+		reply = newreply
 		if ok && (reply.Err == rpc.ErrVersion ||
 			reply.Err == rpc.ErrNoKey ||
 			reply.Err == rpc.OK) {

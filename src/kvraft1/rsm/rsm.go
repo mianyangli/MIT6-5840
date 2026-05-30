@@ -95,11 +95,16 @@ func MakeRSM(servers []*labrpc.ClientEnd, me int, persister *tester.Persister, m
 
 					// 这里必须先获取一下rsm， 不然可能waiters[index]没有创建
 					rsm.mu.Lock()
+
 					ch, ok := rsm.waiters[msg.CommandIndex]
 					rsm.mu.Unlock()
+
+					// fmt.Printf("%v, %v, %v\n\n", ch, ok, rep)
 					if ok && ch != nil {
+
 						ch <- WaitResult{msg, rep}
 					}
+
 					if rsm.maxraftstate != -1 &&
 						rsm.rf.PersistBytes() > maxraftstate {
 						snapshot := rsm.sm.Snapshot()
@@ -144,6 +149,7 @@ func (rsm *RSM) Submit(req any) (rpc.Err, any) {
 	if !isLeader {
 		// 不是leader， 直接返回错误不是leader， 没有返回值
 		rsm.mu.Unlock()
+
 		return rpc.ErrWrongLeader, nil
 	}
 	ch := make(chan WaitResult, 1)
@@ -173,6 +179,7 @@ func (rsm *RSM) Submit(req any) (rpc.Err, any) {
 				// 如果相等， 说明可以提交
 				return rpc.OK, wr.Rep
 			} else {
+
 				// 如果不等， 说明输了， 不能提交; ##暂时先返回rpc.ErrWrongLeader
 				return rpc.ErrWrongLeader, nil
 			}
@@ -180,6 +187,7 @@ func (rsm *RSM) Submit(req any) (rpc.Err, any) {
 		case <-time.After(20 * time.Millisecond):
 			curTerm, isleader := rsm.rf.GetState()
 			if !isleader || curTerm != term {
+
 				// 不是领导者
 				return rpc.ErrWrongLeader, nil
 			}
