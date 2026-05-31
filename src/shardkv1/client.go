@@ -43,6 +43,7 @@ func (ck *Clerk) Get(key string) (string, rpc.Tversion, rpc.Err) {
 	// You will have to modify this function.
 
 	for {
+		// fmt.Println("skv Get")
 		// 1.先获取key所在的shared分片
 		sharedid := shardcfg.Key2Shard(key)
 		// fmt.Printf("shardkv Get\n")
@@ -66,6 +67,7 @@ func (ck *Clerk) Get(key string) (string, rpc.Tversion, rpc.Err) {
 		if err == rpc.OK || err == rpc.ErrNoKey {
 			return value, version, err
 		}
+
 	}
 }
 
@@ -98,7 +100,12 @@ func (ck *Clerk) Put(key string, value string, version rpc.Tversion) rpc.Err {
 				return rpc.ErrVersion
 			}
 		}
+		// 说明服务区一定工作， 并且可能插入了， 也可能没插入，设置maybe， 等待下次put， 可能返回version
 		if err == rpc.ErrMaybe {
+			return rpc.ErrMaybe
+		}
+
+		if err == rpc.ErrWrongLeader {
 			maybe = true
 		}
 	}

@@ -46,6 +46,7 @@ func (kv *KVServer) DoOp(req any) any {
 
 	switch args := req.(type) {
 	case shardrpc.FreezeShardArgs:
+
 		// fmt.Println("freezeShard!!!!!!")
 		reply := shardrpc.FreezeShardReply{}
 		shard_id := args.Shard
@@ -75,7 +76,7 @@ func (kv *KVServer) DoOp(req any) any {
 			} else {
 				reply.Err = rpc.ErrWrongGroup
 			}
-
+			return reply
 		} else {
 			shardstate.Num = num
 			shardstate.Frozen = true
@@ -84,10 +85,12 @@ func (kv *KVServer) DoOp(req any) any {
 			reply.State = w.Bytes()
 			reply.Err = rpc.OK
 			reply.Num = num
+			return reply
+
 		}
-		return reply
 
 	case shardrpc.InstallShardArgs:
+
 		// fmt.Println("InstallShard!!!!!!")
 		reply := shardrpc.InstallShardReply{}
 
@@ -109,14 +112,17 @@ func (kv *KVServer) DoOp(req any) any {
 			return reply
 		} else if oldnum == newnum {
 			// 第一个状态， 处于Freeze
-			if shardstate.Owned == false {
+			if shardstate.Owned == false && shardstate.Frozen == false {
 				shardstate.Owned = true
+				shardstate.Frozen = false
 				shardstate.KVs = kvvs
+				kv.shareds[shard_id] = shardstate
+				reply.Err = rpc.OK
+			} else if shardstate.Owned == true && shardstate.Frozen == false {
+				reply.Err = rpc.OK
+			} else {
+				reply.Err = rpc.ErrWrongGroup
 			}
-
-			shardstate.Frozen = false
-			kv.shareds[shard_id] = shardstate
-			reply.Err = rpc.OK
 			return reply
 		} else {
 			// 这里说明rpc调用成功， 将数据安装
@@ -126,7 +132,9 @@ func (kv *KVServer) DoOp(req any) any {
 			shardstate.Frozen = false
 			kv.shareds[shard_id] = shardstate
 			reply.Err = rpc.OK
+
 		}
+
 		return reply
 	case shardrpc.DeleteShardArgs:
 		// fmt.Println("DeleteShard!!!!!!")
@@ -143,12 +151,17 @@ func (kv *KVServer) DoOp(req any) any {
 		} else if oldnum == num {
 			if shardstate.Owned == true && shardstate.Frozen == true {
 				shardstate.KVs = map[string]KV{}
-			}
-			shardstate.Owned = false
-			shardstate.Frozen = false
-			kv.shareds[shard_id] = shardstate
+				shardstate.Owned = false
+				shardstate.Frozen = false
+				kv.shareds[shard_id] = shardstate
 
-			reply.Err = rpc.OK
+				reply.Err = rpc.OK
+
+			} else if shardstate.Owned == false && shardstate.Frozen == false {
+				reply.Err = rpc.OK
+			} else {
+				reply.Err = rpc.ErrWrongGroup
+			}
 			return reply
 		} else if oldnum < num {
 			shardstate.Num = num
@@ -158,8 +171,8 @@ func (kv *KVServer) DoOp(req any) any {
 			kv.shareds[shard_id] = shardstate
 
 			reply.Err = rpc.OK
+			return reply
 		}
-		return reply
 
 	case rpc.PutArgs:
 		reply := rpc.PutReply{}
@@ -209,6 +222,9 @@ func (kv *KVServer) DoOp(req any) any {
 		reply := rpc.GetReply{}
 		curKey := args.Key
 		shard_id := shardcfg.Key2Shard(args.Key)
+		// if args.Key == "k2" {
+		// 	fmt.Printf("%v, %v\n", kv.shareds[shard_id].Owned, kv.shareds[shard_id].Frozen)
+		// }
 		if !kv.shareds[shard_id].Owned {
 			reply.Err = rpc.ErrWrongGroup
 			return reply

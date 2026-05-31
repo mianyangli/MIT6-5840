@@ -41,8 +41,7 @@ func (ck *Clerk) Get(key string) (string, rpc.Tversion, rpc.Err) {
 			i = (i + 1) % length
 			// fmt.Printf("%v, %v\n\n", i, length)
 			if i == 0 {
-				return "", 0, rpc.ErrWrongGroup
-
+				return "", 0, rpc.ErrWrongLeader
 			}
 		}
 	}
@@ -73,23 +72,20 @@ func (ck *Clerk) Put(key string, value string, version rpc.Tversion) rpc.Err {
 			} else {
 				return rpc.ErrVersion
 			}
+		} else if ok && Putreply.Err == rpc.ErrWrongGroup {
+			return Putreply.Err
 		} else if ok && Putreply.Err == rpc.ErrWrongLeader {
 			i = (i + 1) % length
 			if i == 0 {
-				if maybe == true {
-					return rpc.ErrMaybe
-				} else {
-					return rpc.ErrWrongGroup
-				}
+				return rpc.ErrWrongLeader
 			}
-		} else if ok && Putreply.Err == rpc.ErrWrongGroup {
-			return Putreply.Err
+
 		} else if !ok {
 			i = (i + 1) % length
 			maybe = true
 
 			if i == 0 {
-				return rpc.ErrMaybe
+				return rpc.ErrWrongLeader
 			}
 		}
 	}
@@ -103,7 +99,6 @@ func (ck *Clerk) FreezeShard(s shardcfg.Tshid, num shardcfg.Tnum) ([]byte, rpc.E
 	freeargs := shardrpc.FreezeShardArgs{Shard: s, Num: num}
 	i := 0
 	length := len(ck.servers)
-	maybe := false
 	for {
 		freereply := shardrpc.FreezeShardReply{}
 
@@ -116,17 +111,12 @@ func (ck *Clerk) FreezeShard(s shardcfg.Tshid, num shardcfg.Tnum) ([]byte, rpc.E
 		} else if ok && freereply.Err == rpc.ErrWrongLeader {
 			i = (i + 1) % length
 			if i == 0 {
-				if maybe == false {
-					return nil, rpc.ErrWrongGroup
-				} else {
-					return nil, rpc.ErrMaybe
-				}
+				return nil, rpc.ErrWrongLeader
 			}
 		} else if !ok {
-			maybe = true
 			i = (i + 1) % length
 			if i == 0 {
-				return nil, rpc.ErrMaybe
+				return nil, rpc.ErrWrongLeader
 			}
 		}
 	}
@@ -140,12 +130,12 @@ func (ck *Clerk) InstallShard(s shardcfg.Tshid, state []byte, num shardcfg.Tnum)
 	installargs := shardrpc.InstallShardArgs{Shard: s, State: state, Num: num}
 	i := 0
 
-	maybe := false
 	length := len(ck.servers)
 	for {
 		installreply := shardrpc.InstallShardReply{}
 
 		ok := ck.clnt.Call(ck.servers[i], "KVServer.InstallShard", &installargs, &installreply)
+		// fmt.Printf("install end %v, %v\n", ok, installreply.Err)
 
 		if ok && installreply.Err == rpc.OK {
 			return installreply.Err
@@ -154,17 +144,12 @@ func (ck *Clerk) InstallShard(s shardcfg.Tshid, state []byte, num shardcfg.Tnum)
 		} else if ok && installreply.Err == rpc.ErrWrongLeader {
 			i = (i + 1) % length
 			if i == 0 {
-				if maybe == false {
-					return rpc.ErrWrongGroup
-				} else {
-					return rpc.ErrMaybe
-				}
+				return rpc.ErrWrongLeader
 			}
 		} else if !ok {
-			maybe = true
 			i = (i + 1) % length
 			if i == 0 {
-				return rpc.ErrMaybe
+				return rpc.ErrWrongLeader
 			}
 		}
 	}
@@ -178,7 +163,6 @@ func (ck *Clerk) DeleteShard(s shardcfg.Tshid, num shardcfg.Tnum) rpc.Err {
 	deleteargs := shardrpc.DeleteShardArgs{Shard: s, Num: num}
 	i := 0
 	length := len(ck.servers)
-	maybe := false
 	for {
 		deletereply := shardrpc.DeleteShardReply{}
 
@@ -190,18 +174,12 @@ func (ck *Clerk) DeleteShard(s shardcfg.Tshid, num shardcfg.Tnum) rpc.Err {
 		} else if ok && deletereply.Err == rpc.ErrWrongLeader {
 			i = (i + 1) % length
 			if i == 0 {
-				if maybe == false {
-					return rpc.ErrWrongGroup
-				} else {
-					return rpc.ErrMaybe
-				}
+				return rpc.ErrWrongLeader
 			}
 		} else if !ok {
-			maybe = true
-
 			i = (i + 1) % length
 			if i == 0 {
-				return rpc.ErrMaybe
+				return rpc.ErrWrongLeader
 			}
 		}
 	}

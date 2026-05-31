@@ -6,6 +6,7 @@ package shardctrler
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"time"
 
@@ -233,20 +234,24 @@ func (sck *ShardCtrler) ChangeConfigTo(new *shardcfg.ShardConfig) {
 	old := sck.Query()
 	casoldnum := old.Num
 
-	str1, versionNext1, ok1 := sck.Get("nextconfig")
-	if ok1 != rpc.OK && str1 != "" {
-		log.Fatal("nextconfig not has the key")
-		return
-	}
-	if str1 == "" {
-		nextok := sck.Put("nextconfig", new.String(), versionNext1)
-		if nextok != rpc.OK {
-			// 出问题, 同时有多个controller去put了， 但是自己没成功。
-			log.Fatal("nextconfig keyversion error")
+	for {
+		str1, versionNext1, ok1 := sck.Get("nextconfig")
+		if ok1 != rpc.OK && str1 != "" {
+			log.Fatal("nextconfig not has the key")
 			return
 		}
-	} else {
-		new = shardcfg.FromString(str1)
+		if str1 == "" {
+			nextok := sck.Put("nextconfig", new.String(), versionNext1)
+			if nextok != rpc.OK {
+				// 出问题, 同时有多个controller去put了， 但是自己没成功。
+				continue
+			}
+		} else {
+			new = shardcfg.FromString(str1)
+		}
+
+		// 获得new， 即可退出
+		break
 	}
 
 	casnewstring := new.String()
@@ -277,9 +282,10 @@ func (sck *ShardCtrler) ChangeConfigTo(new *shardcfg.ShardConfig) {
 			// } else {
 			// 	return
 			// }
-
 			oldstate, err = srcCk.FreezeShard(shard, new.Num)
 			if err == rpc.OK {
+				break
+			} else if err == rpc.ErrWrongGroup {
 				break
 			}
 		}
@@ -297,10 +303,12 @@ func (sck *ShardCtrler) ChangeConfigTo(new *shardcfg.ShardConfig) {
 			// }
 
 			err = dstCk.InstallShard(shard, oldstate, new.Num)
+
 			if err == rpc.OK {
 				break
+			} else if err == rpc.ErrWrongGroup {
+				break
 			}
-
 		}
 
 		for {
@@ -317,6 +325,8 @@ func (sck *ShardCtrler) ChangeConfigTo(new *shardcfg.ShardConfig) {
 			// }
 			err = srcCk.DeleteShard(shard, new.Num)
 			if err == rpc.OK {
+				break
+			} else if err == rpc.ErrWrongGroup {
 				break
 			}
 		}
@@ -336,21 +346,28 @@ func (sck *ShardCtrler) ChangeConfigTo(new *shardcfg.ShardConfig) {
 	// lease = newLease
 
 	// CAS put config
-	curoldstring, version, ok := sck.Get("config")
-	if ok != rpc.OK {
-		return
-	}
-	curoldnum := shardcfg.FromString(curoldstring).Num
 
-	if curoldnum == casoldnum {
-
-		// 这里可能有其他的线程已经更新了config变成了num + n(n>0)的版本， 但是一定会改变version， put本身是CAS的，
-		err := sck.Put("config", new.String(), version)
-
-		// 有其他的controller或者线程题前完成了put， 当前线程退出
-		if err != rpc.OK {
+	for {
+		curoldstring, version, ok := sck.Get("config")
+		if ok != rpc.OK {
+			log.Fatal("delete config???????????????????????")
 			return
 		}
+
+		curoldnum := shardcfg.FromString(curoldstring).Num
+
+		// 只要当前的config没有配置成功， 那么就配置
+		if curoldnum == casoldnum {
+			err := sck.Put("config", new.String(), version)
+			if err != rpc.OK {
+				// 死循环：当前的config一直没移动完成， 一直put， put不进去
+				fmt.Println("set config err")
+				continue
+			}
+		}
+
+		// 如果已经被配置过， 退出
+		break
 	}
 
 	// if !sck.checkLease(lease) {
@@ -361,19 +378,26 @@ func (sck *ShardCtrler) ChangeConfigTo(new *shardcfg.ShardConfig) {
 	// 	return
 	// }
 	// lease = newLease
-
-	curnewstring, versionNext2, ok2 := sck.Get("nextconfig")
-	if ok2 != rpc.OK {
-		return
-	}
-
-	if curnewstring == casnewstring {
-		errnext := sck.Put("nextconfig", "", versionNext2)
-		if errnext != rpc.OK {
-			log.Fatal("set space to nextconfig error, shardctrler.go : line 122")
+	for {
+		curnewstring, versionNext2, ok2 := sck.Get("nextconfig")
+		if ok2 != rpc.OK {
+			log.Fatal("delete nextconfig???????????????????????")
 			return
 		}
 
+		// 只有当当前的new 还是自己的new的时候，才可以put
+		if curnewstring == casnewstring {
+			errnext := sck.Put("nextconfig", "", versionNext2)
+
+			// 死循环： 一直当前的new就是自己的new，
+			if errnext != rpc.OK {
+				fmt.Println("set nextconfig err")
+				continue
+			}
+		}
+
+		// 如果nextconfig已经被设置过， 那么就退出
+		break
 	}
 	// fmt.Println("finish ConfigTo and Put in kvsrv")
 }

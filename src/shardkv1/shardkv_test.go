@@ -96,6 +96,7 @@ func TestJoinBasic5A(t *testing.T) {
 
 	gid2 := ts.newGid()
 	if ok := ts.joinGroups(sck, []tester.Tgid{gid2}); !ok {
+
 		ts.t.Fatalf("TestJoinBasic5A: joinGroups failed")
 	}
 
@@ -111,7 +112,15 @@ func TestJoinBasic5A(t *testing.T) {
 	ts.checkShutdownSharding(gid1, ka, va)
 
 	for i := 0; i < len(ka); i++ {
+		// sid := shardcfg.Key2Shard(ka[i])
+		// cfgx := sck.Query()
+		// gid := cfgx.Shards[sid]
+		// fmt.Printf("before CheckGet i=%d key=%v shard=%v gid=%v cfgNum=%v\n",
+		// 	i, ka[i], sid, gid, cfgx.Num)
+
 		ts.CheckGet(ck, ka[i], va[i], rpc.Tversion(1))
+		// fmt.Printf("checkget: %v\n", i)
+
 	}
 
 	ts.checkShutdownSharding(gid2, ka, va)
@@ -585,6 +594,7 @@ func TestConcurrentReliable5C(t *testing.T) {
 	ts.setupKVService()
 	ck := ts.MakeClerk()
 	ka, va := ts.SpreadPuts(ck, NKEYS)
+	fmt.Println("yes")
 	ts.concurCtrler(ck, ka, va)
 }
 
